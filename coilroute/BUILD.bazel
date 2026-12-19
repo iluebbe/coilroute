@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "coilroute",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "coilroute_test",
+    size = "small",
+    crate = ":coilroute",
+)

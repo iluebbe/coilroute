@@ -1,0 +1,598 @@
+-- Each step of the search keeps what it knows, and at the end no route is cheaper.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.coilroute.crate.proofs.TableLaws use
+    count-more, count-same, either, inside, same, set-away, set-here
+from Rattle.coilroute.specs.Paths use Edge, Graph, HasEdge, HasEdgeAt, IsRoute
+from Rattle.coilroute.specs.Search use
+    Continues, IsBlank, IsDone, IsFound, IsLast, IsOpen, IsRight, IsUseful, IsUseless, IsWithin,
+    Knows, Place, better, count_done, look, missing
+from native.List use get_elem?, length, length-set, set
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub begun : (start : ℕ) → Place
+begun start = record { is_found = true; is_done = false; cost = 0; from = start; steps = 0 }
+
+abbrev pub finished : Place → Place
+finished it = record {
+  is_found = it.is_found;
+  is_done = true;
+  cost = it.cost;
+  from = it.from;
+  steps = it.steps;
+}
+
+edge-inside : (graph : Graph) (from index : ℕ) (edge : Edge)
+    → HasEdgeAt graph from index edge
+    → from < length graph
+edge-inside [] from index edge (edges, is, at) = absurd (grind only is)
+edge-inside (its ∷ graph) zero index edge has = omega
+edge-inside (its ∷ graph) (suc from) index edge has =
+    omega only (edge-inside graph from index edge has)
+
+index-inside : (edges : List Edge) (index : ℕ) (edge : Edge)
+    → get_elem? edges index ≡ some edge
+    → index < length edges
+index-inside [] index edge is = absurd (grind only is)
+index-inside (it ∷ edges) zero edge is = omega
+index-inside (it ∷ edges) (suc index) edge is = omega only (index-inside edges index edge is)
+
+one-edge : (graph : Graph) (one other i j : ℕ) (edge its : Edge)
+    → one ≡ other
+    → i ≡ j
+    → HasEdgeAt graph one i edge
+    → HasEdgeAt graph other j its
+    → edge ≡ its
+one-edge graph one other i j edge its places indices (edges, has, at)
+      (others, has-other, at-other) =
+    let both : edges ≡ others = grind only (has, has-other, places) in
+    grind only (at, at-other, both, indices)
+
+pub starts-inside : (graph : Graph) (start goal cost : ℕ) (places : List ℕ)
+    → IsRoute graph start places goal cost
+    → start < length graph
+starts-inside graph start goal cost [] (less, _, _) = less
+starts-inside graph start goal cost (next ∷ places) (_, _, (index, edge, has, _, _), _, _) =
+    edge-inside graph start index edge has
+
+pub ends-inside : (graph : Graph) (start goal cost : ℕ) (places : List ℕ)
+    → IsRoute graph start places goal cost
+    → goal < length graph
+ends-inside graph start goal cost [] (less, is, _) = subst (λ it. it < length graph) is less
+ends-inside graph start goal cost (next ∷ places) (_, others, _, rest, _) =
+    ends-inside graph next goal others places rest
+
+mod _ (graph : Graph) (start : ℕ) where
+  pub begin : (table : List Place) (Waits : ℕ → ℕ → Type 0)
+      → IsBlank table
+      → length table ≡ length graph
+      → start < length graph
+      → Waits 0 start
+      → ((cost place : ℕ) → Waits cost place → (cost ≡ 0) × (place ≡ start))
+      → Knows graph start (set table start (begun start)) Waits (length graph) 0
+  begin table Waits blank sizes less first only =
+      let t = set table start (begun start) in
+      let within : start < length table = omega only (sizes, less) in
+      let here : look t start ≡ begun start = set-here table start (begun start) within in
+      let away : (place : ℕ) → (place ≡ start → ⊥) → look t place ≡ missing =
+        λ place other. set-away table start place (begun start) other ∙ blank place in
+      let is-start : (place : ℕ) → IsFound t place → place ≡ start = λ place is.
+        elim (same place start) [
+          | inl equal ↦ equal
+          | inr apart ↦ absurd (grind only (is, away place apart))
+        ] in
+      let undone : (place : ℕ) → IsDone t place → ⊥ = λ place is. elim (same place start) [
+        | inl equal ↦ grind only (is, equal, here)
+        | inr apart ↦ grind only (is, away place apart)
+      ] in
+      record {
+        linked = (length-set table start (begun start) ∙ sizes,
+            λ place is. inl (grind only (is-start place is, here)));
+        begins = grind only here;
+        found = λ place is. absurd (undone place is);
+        bounded = λ place is.
+            let zero-cost : (look t place).cost ≡ 0 = grind only (is-start place is, here) in
+            let zero-steps : (look t place).steps ≡ 0 = grind only (is-start place is, here) in
+            (omega only zero-cost, omega only zero-steps);
+        fewer = λ place is. absurd (undone place is);
+        ordered = λ one other is _. absurd (undone one is);
+        followed = λ place index edge is _ _ _. absurd (undone place is);
+        waits = λ place is.
+            let its : place ≡ start = is-start place is.0 in
+            let free : (look t place).cost ≡ 0 = grind only (its, here) in
+            subst (λ it. Waits it place) (sym free) (subst (λ it. Waits 0 it) (sym its) first);
+        known = λ cost place it. grind only (only cost place it, here);
+      }
+
+  -- What the heap gives for a place that is done is old.
+  pub skip : (table : List Place) (Waits Rest : ℕ → ℕ → Type 0) (at cost next limit : ℕ)
+      → Knows graph start table Waits limit next
+      → ((c p : ℕ) → Waits c p → ((c ≡ cost) × (p ≡ at)) ⊎ Rest c p)
+      → ((c p : ℕ) → Rest c p → Waits c p)
+      → IsDone table at
+      → Knows graph start table Rest limit next
+  skip table Waits Rest at cost next limit knows splits back done = record {
+    linked = knows.linked;
+    begins = knows.begins;
+    found = knows.found;
+    bounded = knows.bounded;
+    fewer = knows.fewer;
+    ordered = knows.ordered;
+    followed = knows.followed;
+    waits = λ place is. elim (splits (look table place).cost place (knows.waits place is)) [
+      | inl (_, equal) ↦ absurd (grind only (is.1, equal, done))
+      | inr rest ↦ rest
+    ];
+    known = λ c p it. knows.known c p (back c p it);
+  }
+
+  -- The cheapest that waits can't get cheaper.
+  pub pick : (table : List Place) (Waits Rest : ℕ → ℕ → Type 0) (at cost : ℕ)
+      → Knows graph start table Waits (length graph) 0
+      → Waits cost at
+      → ((c p : ℕ) → Waits c p → cost ≤ c)
+      → ((c p : ℕ) → Waits c p → ((c ≡ cost) × (p ≡ at)) ⊎ Rest c p)
+      → ((c p : ℕ) → Rest c p → Waits c p)
+      → (look table at).is_done ≡ false
+      → Knows graph start (set table at (finished (look table at))) Rest at 0
+        × IsLast (set table at (finished (look table at))) at
+  pick table Waits Rest at cost knows first least splits back undone =
+      let it = finished (look table at) in
+      let t = set table at it in
+      let within : at < length table = inside table at (knows.known cost at first).0 in
+      let here : look t at ≡ it = set-here table at it within in
+      let away : (place : ℕ) → (place ≡ at → ⊥) → look t place ≡ look table place =
+        λ place other. set-away table at place it other in
+      let count : count_done t ≡ suc (count_done table) =
+        count-more table at it within undone refl in
+      let rest : (place : ℕ)
+          → ((look t place).is_found ≡ (look table place).is_found)
+            × ((look t place).cost ≡ (look table place).cost)
+            × ((look t place).from ≡ (look table place).from)
+            × ((look t place).steps ≡ (look table place).steps) =
+        λ place. elim (same place at) [
+          | inl equal ↦ grind only (equal, here)
+          | inr apart ↦ grind only (away place apart)
+        ] in
+      let before : (place : ℕ) → IsDone t place → (place ≡ at) ⊎ IsDone table place = λ place is.
+        elim (same place at) [
+          | inl equal ↦ inl equal
+          | inr apart ↦ inr (grind only (is, away place apart))
+        ] in
+      let after : (place : ℕ) → IsDone table place → IsDone t place = λ place is.
+        elim (same place at) [
+          | inl equal ↦ grind only (equal, here)
+          | inr apart ↦ grind only (is, away place apart)
+        ] in
+      let still : (place : ℕ) → IsOpen t place → IsOpen table place × (place ≡ at → ⊥) = λ place is.
+        elim (same place at) [
+          | inl equal ↦ absurd (grind only (is.1, equal, here))
+          | inr apart ↦ (grind only (is, away place apart), apart)
+        ] in
+      let lowest : (place : ℕ)
+          → IsOpen table place
+          → (look table at).cost ≤ (look table place).cost =
+        λ place is. omega only ((knows.known cost at first).1,
+          least (look table place).cost place (knows.waits place is)) in
+      let is-open : IsOpen table at = ((knows.known cost at first).0, undone) in
+      (record {
+        linked = (length-set table at it ∙ knows.linked.0,
+            λ place is.
+              let old : IsFound table place = grind only (is, rest place) in
+              elim (knows.linked.1 place old) [
+                | inl begins ↦ inl (grind only (begins, rest place))
+                | inr (c, is-found, is-done, has, costs, steps) ↦
+                    let from = (look table place).from in
+                    let from-is : (look t place).from ≡ from = (rest place).2 in
+                    inr (
+                      subst
+                        (λ f.
+                          (cost : ℕ) × IsFound t f
+                          × IsDone t f
+                          × HasEdge graph f place cost
+                          × ((look t place).cost ≡ (look t f).cost + cost)
+                          × ((look t place).steps ≡ suc (look t f).steps))
+                        (sym from-is) (c, grind only (is-found, rest from), after from is-done, has,
+                          grind only (costs, rest from, rest place),
+                          grind only (steps, rest from, rest place)))
+              ]);
+        begins = grind only (knows.begins, rest start);
+        found = λ place is. elim (before place is) [
+          | inl equal ↦ grind only (equal, here, is-open.0)
+          | inr old ↦ grind only (knows.found place old, rest place)
+        ];
+        bounded = λ place is.
+            let old = knows.bounded place (grind only (is, rest place)) in
+            let cost-is : (look t place).cost ≡ (look table place).cost = (rest place).1 in
+            let steps-is : (look t place).steps ≡ (look table place).steps = (rest place).3 in
+            (omega only (old.0, cost-is, steps-is), omega only (old.1, steps-is, count));
+        fewer = λ place is.
+            let steps-is : (look t place).steps ≡ (look table place).steps = (rest place).3 in
+            elim (before place is) [
+              | inl equal ↦
+                  let old =
+                    knows.bounded place (subst (λ p. IsFound table p) (sym equal) is-open.0) in
+                  omega only (old.1, steps-is, count)
+              | inr old ↦ omega only (knows.fewer place old, steps-is, count)
+            ];
+        ordered = λ one other is-done is.
+            let (old, _) = still other is in
+            let cost-one : (look t one).cost ≡ (look table one).cost = (rest one).1 in
+            let cost-other : (look t other).cost ≡ (look table other).cost = (rest other).1 in
+            elim (before one is-done) [
+              | inl equal ↦
+                  let its : (look table one).cost ≡ (look table at).cost =
+                    ap (λ p. (look table p).cost) equal in
+                  omega only (lowest other old, cost-one, cost-other, its)
+              | inr done ↦ omega only (knows.ordered one other done old, cost-one, cost-other)
+            ];
+        followed = λ place index edge is limit has less.
+            let cost-is : (look t place).cost ≡ (look table place).cost = (rest place).1 in
+            elim (before place is) [
+              | inl equal ↦ absurd (omega only (limit equal))
+              | inr old ↦
+                  let inner : place < length graph = edge-inside graph place index edge has in
+                  let (is-found, is-low) =
+                    knows.followed place index edge old
+                      (λ apart. absurd (omega only (apart, inner))) has less in
+                  let to-is : (look t edge.to).cost ≡ (look table edge.to).cost =
+                    (rest edge.to).1 in
+                  (grind only (is-found, rest edge.to), omega only (is-low, cost-is, to-is))
+            ];
+        waits = λ place is.
+            let (old, other) = still place is in
+            let cost-is : (look t place).cost ≡ (look table place).cost = (rest place).1 in
+            subst (λ c. Rest c place) (sym cost-is)
+              (elim (splits (look table place).cost place (knows.waits place old)) [
+                | inl (_, equal) ↦ absurd (other equal)
+                | inr remains ↦ remains
+              ]);
+        known = λ c p it.
+            let (is-found, is-low) = knows.known c p (back c p it) in
+            let cost-is : (look t p).cost ≡ (look table p).cost = (rest p).1 in
+            (grind only (is-found, rest p), omega only (is-low, cost-is));
+      },
+        (grind only here,
+        λ place is.
+          let cost-is : (look t place).cost ≡ (look table place).cost = (rest place).1 in
+          let cost-at : (look t at).cost ≡ (look table at).cost = (rest at).1 in
+          elim (before place is) [
+            | inl equal ↦ omega only (ap (λ p. (look t p).cost) equal)
+            | inr old ↦ omega only (knows.ordered place at old is-open, cost-is, cost-at)
+          ]))
+
+  -- An edge of the last place that is done gives no cheaper route.
+  pub pass : (table : List Place) (Waits : ℕ → ℕ → Type 0) (at next : ℕ) (edge : Edge)
+      → Knows graph start table Waits at next
+      → IsLast table at
+      → HasEdgeAt graph at next edge
+      → IsUseless table at edge
+      → Knows graph start table Waits at (suc next)
+  pass table Waits at next edge knows last has useless =
+      let reached : edge.to < length graph
+          → IsWithin table edge.to ((look table at).cost + edge.cost) =
+        λ less. elim useless [
+          | inl far ↦ absurd (omega only (far, less, knows.linked.0))
+          | inr (inl done) ↦ (knows.found edge.to done, omega only (last.1 edge.to done))
+          | inr (inr near) ↦ near
+        ] in
+      record {
+        linked = knows.linked;
+        begins = knows.begins;
+        found = knows.found;
+        bounded = knows.bounded;
+        fewer = knows.fewer;
+        ordered = knows.ordered;
+        followed = λ place index other is limit its less. elim (same place at) [
+          | inl equal ↦ elim (same index next) [
+            | inl newest ↦
+                let is-edge : other ≡ edge =
+                  one-edge graph place at index next other edge equal newest its has in
+                let goes : other.to ≡ edge.to = ap (λ e. e.to) is-edge in
+                let costs : other.cost ≡ edge.cost = ap (λ e. e.cost) is-edge in
+                let its-cost : (look table place).cost ≡ (look table at).cost =
+                  ap (λ p. (look table p).cost) equal in
+                let (is-found, is-low) = reached (omega only (goes, less)) in
+                let same-cost : (look table other.to).cost ≡ (look table edge.to).cost =
+                  ap (λ p. (look table p).cost) goes in
+                (subst (λ p. IsFound table p) (sym goes) is-found,
+                  omega only (is-low, same-cost, costs, its-cost))
+            | inr older ↦
+                let before : index < suc next = limit equal in
+                knows.followed place index other is (λ _. omega only (before, older)) its less
+          ]
+          | inr apart ↦ knows.followed place index other is (λ equal. absurd (apart equal)) its less
+        ];
+        waits = knows.waits;
+        known = knows.known;
+      }
+
+  -- It gives a cheaper one.
+  pub improve : (table : List Place) (Waits More : ℕ → ℕ → Type 0) (at next : ℕ) (edge : Edge)
+      → Knows graph start table Waits at next
+      → IsLast table at
+      → HasEdgeAt graph at next edge
+      → edge.cost ≤ 18446744073709551615
+      → IsUseful table at edge
+      → More ((look table at).cost + edge.cost) edge.to
+      → ((c p : ℕ) → Waits c p → More c p)
+      → ((c p : ℕ)
+          → More c p
+          → ((c ≡ (look table at).cost + edge.cost) × (p ≡ edge.to)) ⊎ Waits c p)
+      → Knows graph start (set table edge.to (better table at edge)) More at (suc next)
+        × IsLast (set table edge.to (better table at edge)) at
+  improve table Waits More at next edge knows last has small (within, undone, cheaper) newest keeps
+        splits =
+      let it = better table at edge in
+      let to = edge.to in
+      let t = set table to it in
+      let here : look t to ≡ it = set-here table to it within in
+      let away : (place : ℕ) → (place ≡ to → ⊥) → look t place ≡ look table place =
+        λ place other. set-away table to place it other in
+      let count : count_done t ≡ count_done table = count-same table to it (sym undone) in
+      let done-apart : (place : ℕ) → IsDone table place → place ≡ to → ⊥ =
+        λ place is equal. grind only (is, equal, undone) in
+      let before : (place : ℕ) → IsDone t place → IsDone table place × (place ≡ to → ⊥) =
+        λ place is. elim (same place to) [
+          | inl equal ↦ absurd (grind only (is, equal, here))
+          | inr apart ↦ (grind only (is, away place apart), apart)
+        ] in
+      let stays : (place : ℕ) → IsDone table place → look t place ≡ look table place =
+        λ place is. away place (done-apart place is) in
+      let here-cost : (look t to).cost ≡ (look table at).cost + edge.cost = ap (λ p. p.cost) here in
+      let here-steps : (look t to).steps ≡ suc (look table at).steps = ap (λ p. p.steps) here in
+      let here-from : (look t to).from ≡ at = ap (λ p. p.from) here in
+      let same-cost : (place : ℕ) → place ≡ to → (look t place).cost ≡ (look t to).cost =
+        λ place equal. ap (λ p. (look t p).cost) equal in
+      let lower : (place bound : ℕ) → IsWithin table place bound → IsWithin t place bound =
+        λ place bound (is-found, is-low). elim (same place to) [
+          | inl equal ↦
+              let old : (look table at).cost + edge.cost < (look table to).cost =
+                cheaper (subst (λ p. IsFound table p) equal is-found) in
+              let was : (look table place).cost ≡ (look table to).cost =
+                ap (λ p. (look table p).cost) equal in
+              (grind only (equal, here),
+                omega only (old, was, is-low, here-cost, same-cost place equal))
+          | inr apart ↦
+              let cost-is : (look t place).cost ≡ (look table place).cost =
+                ap (λ p. p.cost) (away place apart) in
+              (grind only (is-found, away place apart), omega only (is-low, cost-is))
+        ] in
+      let reached : IsWithin t to ((look table at).cost + edge.cost) =
+        (grind only here, omega only here-cost) in
+      let at-stays : look t at ≡ look table at = stays at last.0 in
+      let at-cost : (look t at).cost ≡ (look table at).cost = ap (λ p. p.cost) at-stays in
+      let at-steps : (look t at).steps ≡ (look table at).steps = ap (λ p. p.steps) at-stays in
+      (record {
+        linked = (length-set table to it ∙ knows.linked.0,
+            λ place is. elim (same place to) [
+              | inl equal ↦ inr (
+                  subst (λ p. Continues graph t p) (sym equal)
+                    (subst
+                      (λ f.
+                        (cost : ℕ) × IsFound t f
+                        × IsDone t f
+                        × HasEdge graph f to cost
+                        × ((look t to).cost ≡ (look t f).cost + cost)
+                        × ((look t to).steps ≡ suc (look t f).steps))
+                      (sym here-from) (edge.cost, grind only (knows.found at last.0, at-stays),
+                        grind only (last.0, at-stays), (next, edge, has, refl, refl),
+                        omega only (here-cost, at-cost), omega only (here-steps, at-steps))))
+              | inr apart ↦
+                  let its = away place apart in
+                  let old : IsFound table place = grind only (is, its) in
+                  elim (knows.linked.1 place old) [
+                    | inl begins ↦ inl (grind only (begins, its))
+                    | inr (c, is-found, is-done, goes, costs, steps) ↦
+                        let from = (look table place).from in
+                        let from-is : (look t place).from ≡ from = ap (λ p. p.from) its in
+                        let from-stays = stays from is-done in
+                        inr (
+                          subst
+                            (λ f.
+                              (cost : ℕ) × IsFound t f
+                              × IsDone t f
+                              × HasEdge graph f place cost
+                              × ((look t place).cost ≡ (look t f).cost + cost)
+                              × ((look t place).steps ≡ suc (look t f).steps))
+                            (sym from-is) (c, grind only (is-found, from-stays),
+                              grind only (is-done, from-stays), goes,
+                              grind only (costs, from-stays, its),
+                              grind only (steps, from-stays, its)))
+                  ]
+            ]);
+        begins = lower start 0 knows.begins;
+        found = λ place is.
+            let (old, _) = before place is in grind only (knows.found place old, stays place old);
+        bounded = λ place is. elim (same place to) [
+          | inl equal ↦
+              let cost-is = same-cost place equal in
+              let steps-is : (look t place).steps ≡ (look t to).steps =
+                ap (λ p. (look t p).steps) equal in
+              let old = (knows.bounded at (knows.found at last.0)).0 in
+              let few = knows.fewer at last.0 in
+              (omega only (old, small, cost-is, steps-is, here-cost, here-steps),
+                omega only (few, steps-is, here-steps, count))
+          | inr apart ↦
+              let its = away place apart in
+              let old = knows.bounded place (grind only (is, its)) in
+              let cost-is : (look t place).cost ≡ (look table place).cost = ap (λ p. p.cost) its in
+              let steps-is : (look t place).steps ≡ (look table place).steps =
+                ap (λ p. p.steps) its in
+              (omega only (old.0, cost-is, steps-is), omega only (old.1, steps-is, count))
+        ];
+        fewer = λ place is.
+            let (old, _) = before place is in
+            let steps-is : (look t place).steps ≡ (look table place).steps =
+              ap (λ p. p.steps) (stays place old) in
+            omega only (knows.fewer place old, steps-is, count);
+        ordered = λ one other is-done is.
+            let (old, _) = before one is-done in
+            let cost-one : (look t one).cost ≡ (look table one).cost =
+              ap (λ p. p.cost) (stays one old) in
+            elim (same other to) [
+              | inl equal ↦ omega only (last.1 one old, cost-one, same-cost other equal, here-cost)
+              | inr apart ↦
+                  let its = away other apart in
+                  let cost-other : (look t other).cost ≡ (look table other).cost =
+                    ap (λ p. p.cost) its in
+                  omega only
+                    (knows.ordered one other old (grind only (is, its)), cost-one, cost-other)
+            ];
+        followed = λ place index other is limit its less.
+            let (old, _) = before place is in
+            let cost-is : (look t place).cost ≡ (look table place).cost =
+              ap (λ p. p.cost) (stays place old) in
+            subst (λ c. IsWithin t other.to (c + other.cost)) (sym cost-is)
+              (elim (same place at) [
+                | inl equal ↦ elim (same index next) [
+                  | inl last-one ↦
+                      let is-edge : other ≡ edge =
+                        one-edge graph place at index next other edge equal last-one its has in
+                      let goes : other.to ≡ to = ap (λ e. e.to) is-edge in
+                      let costs : other.cost ≡ edge.cost = ap (λ e. e.cost) is-edge in
+                      let its-cost : (look table place).cost ≡ (look table at).cost =
+                        ap (λ p. (look table p).cost) equal in
+                      let new-cost = same-cost other.to goes in
+                      (subst (λ p. IsFound t p) (sym goes) reached.0,
+                        omega only (reached.1, new-cost, costs, its-cost))
+                  | inr older ↦
+                      let first : index < suc next = limit equal in
+                      lower other.to ((look table place).cost + other.cost) (
+                        knows.followed place index other old (λ _. omega only (first, older)) its
+                          less)
+                ]
+                | inr apart ↦
+                    lower other.to ((look table place).cost + other.cost) (
+                      knows.followed place index other old (λ equal. absurd (apart equal)) its less)
+              ]);
+        waits = λ place is. elim (same place to) [
+          | inl equal ↦
+              subst (λ c. More c place) (sym (same-cost place equal ∙ here-cost))
+                (subst (λ p. More ((look table at).cost + edge.cost) p) (sym equal) newest)
+          | inr apart ↦
+              let its = away place apart in
+              let cost-is : (look t place).cost ≡ (look table place).cost = ap (λ p. p.cost) its in
+              subst (λ c. More c place) (sym cost-is)
+                (keeps (look table place).cost place (knows.waits place (grind only (is, its))))
+        ];
+        known = λ c p more. elim (splits c p more) [
+          | inl (is-cost, is-place) ↦ (subst (λ q. IsFound t q) (sym is-place) reached.0,
+              omega only (same-cost p is-place, here-cost, is-cost))
+          | inr old ↦ lower p c (knows.known c p old)
+        ];
+      },
+        (grind only (last.0, at-stays),
+        λ place is.
+          let (old, _) = before place is in
+          let cost-is : (look t place).cost ≡ (look table place).cost =
+            ap (λ p. p.cost) (stays place old) in
+          omega only (last.1 place old, cost-is, at-cost)))
+
+  -- All edges of a place were followed.
+  pub finish : (table : List Place) (Waits : ℕ → ℕ → Type 0) (at next : ℕ) (edges : List Edge)
+      → Knows graph start table Waits at next
+      → get_elem? graph at ≡ some edges
+      → length edges ≤ next
+      → Knows graph start table Waits (length graph) 0
+  finish table Waits at next edges knows has all = record {
+    linked = knows.linked;
+    begins = knows.begins;
+    found = knows.found;
+    bounded = knows.bounded;
+    fewer = knows.fewer;
+    ordered = knows.ordered;
+    followed = λ place index edge is _ its less.
+        knows.followed place index edge is
+          (λ equal.
+            let (its-edges, its-has, its-at) = its in
+            let both : its-edges ≡ edges = grind only (its-has, has, equal) in
+            let few : index < length its-edges = index-inside its-edges index edge its-at in
+            omega only (few, ap length both, all))
+          its less;
+    waits = knows.waits;
+    known = knows.known;
+  }
+
+  -- No route is cheaper than what the table has, if no place that is open can help.
+  cheapest : (table : List Place) (Waits : ℕ → ℕ → Type 0) (at next goal : ℕ)
+      → Knows graph start table Waits at next
+      → (at < length graph → at ≡ goal)
+      → ((place : ℕ) → IsOpen table place → IsWithin table goal (look table place).cost)
+      → (from cost : ℕ) (places : List ℕ) → IsFound table from
+      → IsRoute graph from places goal cost
+      → IsWithin table goal ((look table from).cost + cost)
+  cheapest table Waits at next goal knows limit opens from cost [] is (_, equal, _) =
+      (subst (λ p. IsFound table p) equal is, omega only (ap (λ p. (look table p).cost) equal))
+  cheapest table Waits at next goal knows limit opens from cost (to ∷ places) is
+        (first, others, (index, edge, has, goes, costs), rest, total) =
+      elim (either (look table from).is_done) [
+        | inr undone ↦
+            let (is-found, is-low) = opens from (is, undone) in (is-found, omega only is-low)
+        | inl done ↦ elim (same from goal) [
+          | inl equal ↦ (subst (λ p. IsFound table p) equal is,
+              omega only (ap (λ p. (look table p).cost) equal))
+          | inr apart ↦
+              let within : from < length graph = edge-inside graph from index edge has in
+              let to-inside : to < length graph = starts-inside graph to goal others places rest in
+              let (is-found, is-low) =
+                knows.followed from index edge done
+                  (λ equal. absurd (apart (equal ∙ limit (omega only (equal, within))))) has
+                  (omega only (goes, to-inside)) in
+              let here : IsFound table to = subst (λ p. IsFound table p) goes is-found in
+              let its : (look table edge.to).cost ≡ (look table to).cost =
+                ap (λ p. (look table p).cost) goes in
+              let (goal-found, goal-low) =
+                cheapest table Waits at next goal knows limit opens to others places here rest in
+              (goal-found, omega only (goal-low, is-low, its, costs, total))
+        ]
+      ]
+
+  -- Nothing waits any more.
+  pub all-right : (table : List Place) (Waits : ℕ → ℕ → Type 0) (goal : ℕ)
+      → Knows graph start table Waits (length graph) 0
+      → ((cost place : ℕ) → Waits cost place → ⊥)
+      → IsRight graph start goal table
+  all-right table Waits goal knows nothing = (knows.linked,
+      λ place places cost _ route.
+        let (is-found, is-low) =
+          cheapest table Waits (length graph) 0 place knows (λ less. absurd omega)
+            (λ open-one is.
+              absurd (nothing (look table open-one).cost open-one (knows.waits open-one is)))
+            start cost places knows.begins.0 route in
+        (is-found, omega only (is-low, knows.begins.1)))
+
+  -- The goal is the last place that is done.
+  pub goal-right : (table : List Place) (Waits : ℕ → ℕ → Type 0) (goal : ℕ)
+      → Knows graph start table Waits goal 0
+      → IsLast table goal
+      → goal < length graph
+      → IsRight graph start goal table
+  goal-right table Waits goal knows last within = (knows.linked,
+      λ place places cost which route.
+        let is-goal : place ≡ goal = elim which [
+          | inl equal ↦ equal
+          | inr far ↦ absurd (omega only (far, within))
+        ] in
+        let its = subst (λ p. IsRoute graph start places p cost) is-goal route in
+        let (is-found, is-low) =
+          cheapest table Waits goal 0 goal knows (λ _. refl)
+            (λ open-one is. (knows.found goal last.0, knows.ordered goal open-one last.0 is)) start
+            cost places knows.begins.0 its in
+        subst (λ p. IsWithin table p cost) (sym is-goal)
+          (is-found, omega only (is-low, knows.begins.1)))
+
+  -- The graph doesn't have the start.
+  pub blank-right : (table : List Place) (goal : ℕ)
+      → IsBlank table
+      → length table ≡ length graph
+      → length graph ≤ start
+      → IsRight graph start goal table
+  blank-right table goal blank sizes far = ((sizes,
+        λ place is. absurd (grind only (is, blank place))),
+      λ place places cost _ route.
+        absurd (omega only (far, starts-inside graph start place cost places route)))

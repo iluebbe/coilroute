@@ -1,0 +1,577 @@
+-- The goals that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilroute.crate.needs use
+    search-costs-loop-place-preserved-goal, search-costs-returns-clause-cheapest-goal,
+    search-follow-overflow_add-cost-goal, search-follow-overflow_add-deref_mut-goal,
+    search-follow-returns-clause-followed-goal,
+    search-follow-returns-then-cost-cost-clause-followed-goal,
+    search-places_to-in_bounds-table-goal, search-places_to-loop-table-init-goal,
+    search-places_to-loop-table-preserved-goal, search-places_to-loop-table-smaller-goal,
+    search-places_to-returns-goal, search-route-places_to-places-requires-clause-found-goal,
+    search-route-returns-goal, search-route-returns-then-goal-len-goal,
+    search-route-returns-then-not-is_found-goal, search-search-follow-requires-clause-place-goal,
+    search-search-follow-requires-clause-steps-goal, search-search-in_bounds-graph-goal,
+    search-search-in_bounds-value-2-goal, search-search-in_bounds-value-3-goal,
+    search-search-loop-heap-init-goal, search-search-loop-heap-preserved-2-goal,
+    search-search-loop-heap-preserved-goal, search-search-loop-heap-smaller-2-goal,
+    search-search-loop-heap-smaller-goal, search-search-loop-index-init-goal,
+    search-search-loop-index-preserved-goal, search-search-loop-table-preserved-goal,
+    search-search-returns-goal, search-search-returns-then-at-goal-goal,
+    search-search-returns-then-start-len-goal
+from Rattle.coilroute.crate.proofs.Entries use
+    Entry, Waits, added, entry, kept, newest, nothing, others, out, still
+from Rattle.coilroute.crate.proofs.RouteLaws use back, cost-right, tail-begins, tail-ends, tail-more
+from Rattle.coilroute.crate.proofs.SearchLaws use
+    all-right, begin, begun, blank-right, ends-inside, finish, finished, goal-right, improve, pass,
+    pick, skip
+from Rattle.coilroute.crate.proofs.TableLaws use
+    blank-more, count-few, edges-fewer, edges-same, inside, length-more, look-at
+from Rattle.coilroute.specs.Paths use Graph, HasEdgeAt, IsRoute
+from Rattle.coilroute.specs.Search use
+    IsBlank, IsFound, IsLast, IsLinked, IsRight, IsTail, Knows, Place, better, cost_of, look,
+    missing, open_edges
+from Rattle.std.specs.Collections.BinaryHeap use Takes
+from RattleLanguage.Target use address_space
+from native.List use Perm-length-eq, get_elem?, length, set
+from std.Bool use false
+from std.List use List, Perm, [], map, reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Following an edge
+
+pub search-follow-overflow_add-cost : search-follow-overflow_add-cost-goal {𝓁}
+search-follow-overflow_add-cost known =
+    let table = known.args.table.old in
+    let from-is : look table known.args.from ≡ known.element-value.value =
+      look-at table known.args.from known.element-value.value
+        (grind only (known.element-value.is, known.deref-last.ensures.value)) in
+    let cost-is : (look table known.args.from).cost ≡ known.element-value.value.cost =
+      ap (λ p. p.cost) from-is in
+    let wide = known.wide_words.address_space in
+    omega only (cost-is, known.requires.cost, known.requires.steps, known.len.ensures.value,
+      known.len.range, wide, known.ranges.edge-cost)
+
+pub search-follow-overflow_add-deref_mut : search-follow-overflow_add-deref_mut-goal {𝓁}
+search-follow-overflow_add-deref_mut known =
+    let table = known.args.table.old in
+    let from-is : look table known.args.from ≡ known.element-value.value =
+      look-at table known.args.from known.element-value.value
+        (grind only (known.element-value.is, known.deref-last.ensures.value)) in
+    let steps-is : (look table known.args.from).steps ≡ known.element-value.value.steps =
+      ap (λ p. p.steps) from-is in
+    omega only (steps-is, known.requires.steps, known.len.ensures.value, known.len.range)
+
+pub search-follow-returns-then-cost-cost-clause-followed :
+    search-follow-returns-then-cost-cost-clause-followed-goal {𝓁}
+search-follow-returns-then-cost-cost-clause-followed known =
+    let table = known.args.table.old in
+    let to = known.args.edge.to in
+    let from-is : look table known.args.from ≡ known.element-value.value =
+      look-at table known.args.from known.element-value.value
+        (grind only (known.element-value.is, known.deref-last.ensures.value)) in
+    let to-is : look table to ≡ known.element-value-2.value =
+      look-at table to known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref-old.ensures.value)) in
+    let cost-from : (look table known.args.from).cost ≡ known.element-value.value.cost =
+      ap (λ p. p.cost) from-is in
+    let cost-to : (look table to).cost ≡ known.element-value-2.value.cost =
+      ap (λ p. p.cost) to-is in
+    inl
+      (elim known.after-if-is_done-2.branch [
+        | inl way ↦ inr (inl (ap (λ p. p.is_done) to-is ∙ way.if-is_done.is))
+        | inr way ↦ inr (
+            inr (ap (λ p. p.is_found) to-is ∙ way.if-is_found.is,
+              omega only (way.if-cost-cost.is, known.cost.is, cost-from, cost-to)))
+      ],
+        known.end-table, known.end-heap)
+
+pub search-follow-returns-clause-followed : search-follow-returns-clause-followed-goal {𝓁}
+search-follow-returns-clause-followed known =
+    let table = known.args.table.old in
+    let from = known.args.from in
+    let edge = known.args.edge in
+    let from-is : look table from ≡ known.element-value.value =
+      look-at table from known.element-value.value
+        (grind only (known.element-value.is, known.deref-last.ensures.value)) in
+    let to-is : look table edge.to ≡ known.element-value-2.value =
+      look-at table edge.to known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref-old.ensures.value)) in
+    let cost-from : (look table from).cost ≡ known.element-value.value.cost =
+      ap (λ p. p.cost) from-is in
+    let cost-to : (look table edge.to).cost ≡ known.element-value-2.value.cost =
+      ap (λ p. p.cost) to-is in
+    let cost-is : (look table from).cost + edge.cost ≡ known.cost.result =
+      omega only (cost-from, known.cost.is) in
+    inr ((omega only (known.if-to-len.is, known.len.ensures.value),
+        ap (λ p. p.is_done) to-is ∙ known.if-is_done.is,
+        λ found. elim known.not-then-is_found.branch [
+          | inl way ↦ absurd (grind only (found, ap (λ p. p.is_found) to-is, way.if-is_found.is))
+          | inr way ↦ omega only (way.if-cost-cost.is, cost-is, cost-to)
+        ]),
+      grind only (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+        cost-is, from-is),
+      subst
+        (λ c. Perm known.args.heap.new (record { field-0 = (c, edge.to) } ∷ known.args.heap.old))
+        (sym cost-is) known.push.ensures.value)
+
+-- ---- The route in the table
+
+pub search-places_to-loop-table-init : search-places_to-loop-table-init-goal {𝓁}
+search-places_to-loop-table-init known =
+    subst (λ it. IsTail known.args.table.now known.args.goal known.args.goal it)
+      (sym known.new-places.ensures.value)
+      (tail-begins known.args.table.now known.args.goal known.requires.found)
+
+pub search-places_to-in_bounds-table : search-places_to-in_bounds-table-goal {𝓁}
+search-places_to-in_bounds-table known =
+    inside known.args.table.now known.loop-table.at known.loop-table.invariant.0
+
+pub search-places_to-loop-table-preserved : search-places_to-loop-table-preserved-goal {𝓁}
+search-places_to-loop-table-preserved known =
+    let table = known.args.table.now in
+    let at = known.loop-table.at in
+    let here : look table at ≡ known.element-table.value =
+      look-at table at known.element-table.value known.element-table.is in
+    let some-steps : 0 < (look table at).steps =
+      subst (λ n. 0 < n) (sym (ap (λ p. p.steps) here)) known.loop-table-test.is in
+    subst (λ f. IsTail table known.args.goal f known.borrow-push.new) (ap (λ p. p.from) here)
+      (subst (λ it. IsTail table known.args.goal (look table at).from it)
+        (sym known.push.ensures.value)
+        (tail-more table known.args.goal at known.loop-table.places known.requires.links
+          known.loop-table.invariant some-steps))
+
+pub search-places_to-loop-table-smaller : search-places_to-loop-table-smaller-goal {𝓁}
+search-places_to-loop-table-smaller known =
+    let table = known.args.table.now in
+    let at = known.loop-table.at in
+    let here : look table at ≡ known.element-table.value =
+      look-at table at known.element-table.value known.element-table.is in
+    let some-steps : 0 < (look table at).steps =
+      subst (λ n. 0 < n) (sym (ap (λ p. p.steps) here)) known.loop-table-test.is in
+    subst (λ f. (look table f).steps < (look table at).steps) (ap (λ p. p.from) here)
+      (back table at known.requires.links known.loop-table.invariant.0 some-steps)
+
+pub search-places_to-returns : search-places_to-returns-goal {𝓁}
+search-places_to-returns known graph start linked =
+    let table = known.args.table.now in
+    let at = known.loop-table.at in
+    let here : look table at ≡ known.element-table.value =
+      look-at table at known.element-table.value known.element-table.is in
+    let no-steps : (look table at).steps ≡ 0 =
+      omega only (ap (λ p. p.steps) here, known.loop-table-test.is) in
+    let reversed : known.borrow-deref_mut.new ≡ reverse known.loop-table.places =
+      grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+        known.reverse.ensures.value) in
+    subst (λ it. IsRoute graph start it known.args.goal (look table known.args.goal).cost)
+      (sym reversed)
+      (tail-ends table known.args.goal at known.loop-table.places known.loop-table.invariant
+        no-steps graph start linked)
+
+-- ---- A route
+
+pub search-route-returns-then-goal-len : search-route-returns-then-goal-len-goal {𝓁}
+search-route-returns-then-goal-len known places cost route = absurd (
+    omega only (ends-inside known.args.graph.now known.args.start known.args.goal cost places route,
+      known.if-goal-len.is, known.len.ensures.value))
+
+pub search-route-returns-then-not-is_found : search-route-returns-then-not-is_found-goal {𝓁}
+search-route-returns-then-not-is_found known places cost route =
+    let table = known.search-table.result in
+    let here : look table known.args.goal ≡ known.element-value.value =
+      look-at table known.args.goal known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value)) in
+    absurd (
+      grind only
+        ((known.search-table.ensures.value.1 known.args.goal places cost (inl refl) route).0, here,
+          known.if-not-is_found.is))
+
+pub search-route-places_to-places-requires-clause-found :
+    search-route-places_to-places-requires-clause-found-goal {𝓁}
+search-route-places_to-places-requires-clause-found known =
+    let table = known.search-table.result in
+    let here : look table known.args.goal ≡ known.element-value.value =
+      look-at table known.args.goal known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value)) in
+    subst (λ t. IsFound t known.args.goal) (grind only known.deref-2.ensures.value)
+      (ap (λ p. p.is_found) here ∙ known.if-not-is_found.is)
+
+pub search-route-returns : search-route-returns-goal {𝓁}
+search-route-returns known =
+    let graph = known.args.graph.now in
+    let start = known.args.start in
+    let goal = known.args.goal in
+    let table = known.search-table.result in
+    let right : IsRight graph start goal table = known.search-table.ensures.value in
+    let here : look table goal ≡ known.element-value-2.value =
+      look-at table goal known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref-3.ensures.value)) in
+    let cost-is : (look table goal).cost ≡ known.element-value-2.value.cost =
+      ap (λ p. p.cost) here in
+    let its : known.deref-2.result.now ≡ table = grind only known.deref-2.ensures.value in
+    (subst (λ c. IsRoute graph start known.places_to-places.result goal c) cost-is
+        (subst (λ t. IsRoute graph start known.places_to-places.result goal (look t goal).cost) its
+          (known.places_to-places.ensures.value graph start
+            (subst (λ t. IsLinked graph start t) (sym its) right.0))),
+      λ places other route. omega only (cost-is, (right.1 goal places other (inl refl) route).1))
+
+-- ---- All costs
+
+pub search-costs-loop-place-preserved : search-costs-loop-place-preserved-goal {𝓁}
+search-costs-loop-place-preserved known =
+    let it = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let first : known.loop-place.place-iterator ≡ it ∷ rest =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let cost-is : known.if-is_found.value ≡ cost_of it = elim known.if-is_found.branch [
+      | inl way ↦ grind only (way.value-is, way.if-is_found.is)
+      | inr way ↦ grind only (way.value-is, way.if-is_found.is)
+    ] in
+    ap (λ list. list ++ map cost_of rest)
+      (known.push.ensures.value ∙ ap (λ c. known.loop-place.costs ++ [ c ]) cost-is)
+    ∙ append-one known.loop-place.costs (cost_of it) (map cost_of rest)
+    ∙ ap (λ list. known.loop-place.costs ++ map cost_of list) (sym first)
+    ∙ known.loop-place.invariant
+  where
+    append-one : {A : Type 0} (a : List A) (x : A) (b : List A) → a ++ [ x ] ++ b ≡ a ++ (x ∷ b)
+    append-one [] x b = refl
+    append-one (y ∷ a) x b = ap (λ it. y ∷ it) (append-one a x b)
+
+pub search-costs-returns-clause-cheapest : search-costs-returns-clause-cheapest-goal {𝓁}
+search-costs-returns-clause-cheapest known goal cost is =
+    let graph = known.args.graph.now in
+    let table = known.search-table.result in
+    let nothing-left : known.loop-place.place-iterator ≡ [] =
+      grind only (known.next.ensures.value, known.in-None.is) in
+    let all : known.loop-place.costs ≡ map cost_of table =
+      sym (append-nothing known.loop-place.costs)
+      ∙ ap (λ list. known.loop-place.costs ++ map cost_of list) (sym nothing-left)
+      ∙ known.loop-place.invariant in
+    cost-right graph known.args.start table goal cost
+      (subst (λ n. IsRight graph known.args.start n table) known.len.ensures.value
+        known.search-table.ensures.value)
+      (subst (λ list. get_elem? list goal ≡ some cost) all is)
+  where
+    append-nothing : {A : Type 0} (a : List A) → a ++ [] ≡ a
+    append-nothing [] = refl
+    append-nothing (y ∷ a) = ap (λ it. y ∷ it) (append-nothing a)
+
+-- ---- The search
+
+-- A counter below another number doesn't wrap around.
+counts-on : (counter end size : ℕ)
+    → counter < end
+    → end < size
+    → size ≡ 2 ^ 64
+    → (counter + 1) % size ≡ suc counter
+counts-on counter end size less fits is =
+    subst (λ it. (counter + 1) % it ≡ suc counter) (sym is) (omega only (less, fits, is))
+
+-- The entry that comes out is for a place that isn't done.
+picked : (graph : Graph) (start : ℕ) (table : List Place) (old new : List Entry) (cost at : ℕ)
+    → Knows graph start table (Waits old) (length graph) 0
+    → Perm (entry cost at ∷ new) old
+    → ((c p : ℕ) → Waits old c p → cost ≤ c)
+    → (look table at).is_done ≡ false
+    → Knows graph start (set table at (finished (look table at))) (Waits new) at 0
+      × IsLast (set table at (finished (look table at))) at
+picked graph start table old new cost at knows takes low undone =
+    pick graph start table (Waits old) (Waits new) at cost knows (out old new cost at takes) low
+      (others old new cost at takes) (still old new cost at takes) undone
+
+within : (graph : Graph) (start : ℕ) (table : List Place) (old new : List Entry) (cost at : ℕ)
+    → Knows graph start table (Waits old) (length graph) 0
+    → Perm (entry cost at ∷ new) old
+    → at < length table
+within graph start table old new cost at knows takes =
+    inside table at (knows.known cost at (out old new cost at takes)).0
+
+pub search-search-loop-table-preserved : search-search-loop-table-preserved-goal {𝓁}
+search-search-loop-table-preserved known =
+    let table = known.loop-table.table in
+    let more : length (table ++ [ missing ]) ≡ suc (length table) = length-more table missing in
+    subst
+      (λ t.
+        IsBlank t × (length t ≡ (known.loop-table.for-counter + 1) % address_space known.target))
+      (sym known.push.ensures.value) (blank-more table known.loop-table.invariant.0,
+        more
+          ∙ ap suc known.loop-table.invariant.1
+          ∙ sym (
+              counts-on known.loop-table.for-counter known.len.result (address_space known.target)
+                known.loop-table-test.is known.len.range known.wide_words.address_space))
+
+pub search-search-returns-then-start-len : search-search-returns-then-start-len-goal {𝓁}
+search-search-returns-then-start-len known =
+    blank-right known.args.graph.now known.args.start known.loop-table.table known.args.goal
+      known.loop-table.invariant.0
+      (omega only (known.loop-table.invariant.1, known.loop-table.is-between,
+        known.loop-table-test.is, known.len.ensures.value))
+      (omega only (known.if-start-len.is, known.len-2.ensures.value))
+
+pub search-search-loop-heap-init : search-search-loop-heap-init-goal {𝓁}
+search-search-loop-heap-init known =
+    let graph = known.args.graph.now in
+    let start = known.args.start in
+    let table = known.loop-table.table in
+    let heap = known.borrow-push-2.new in
+    let one : Perm heap [ entry 0 start ] =
+      subst (λ h. Perm heap (entry 0 start ∷ h)) known.new-heap.ensures.value
+        known.push-2.ensures.value in
+    let changed : known.borrow-deref_mut.new ≡ set table start (begun start) =
+      grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    subst (λ t. Knows graph start t (Waits heap) (length graph) 0) (sym changed)
+      (begin graph start table (Waits heap) known.loop-table.invariant.0
+        (omega only (known.loop-table.invariant.1, known.loop-table.is-between,
+          known.loop-table-test.is, known.len.ensures.value))
+        (omega only (known.if-start-len.is, known.len-2.ensures.value)) (newest [] heap 0 start one)
+        λ c p it. elim (added [] heap 0 start one c p it) [
+          | inl equal ↦ equal
+          | inr old ↦ absurd (nothing c p old)
+        ])
+
+pub search-search-in_bounds-value-2 : search-search-in_bounds-value-2-goal {𝓁}
+search-search-in_bounds-value-2 known =
+    let top = known.in-Some.field-0.field-0 in
+    let takes : Takes known.loop-heap.heap (some known.in-Some.field-0) known.borrow-pop.new =
+      subst (λ it. Takes known.loop-heap.heap it known.borrow-pop.new) known.in-Some.is
+        known.pop.ensures.contents in
+    subst (λ t. top.1 < length t) (grind only known.deref.ensures.value)
+      (within known.args.graph.now known.args.start known.loop-heap.table known.loop-heap.heap
+        known.borrow-pop.new top.0 top.1 known.loop-heap.invariant takes)
+
+pub search-search-loop-heap-preserved : search-search-loop-heap-preserved-goal {𝓁}
+search-search-loop-heap-preserved known =
+    let graph = known.args.graph.now in
+    let table = known.loop-heap.table in
+    let old = known.loop-heap.heap in
+    let new = known.borrow-pop.new in
+    let top = known.in-Some.field-0.field-0 in
+    let takes : Takes old (some known.in-Some.field-0) new =
+      subst (λ it. Takes old it new) known.in-Some.is known.pop.ensures.contents in
+    let here : look table top.1 ≡ known.element-value-2.value =
+      look-at table top.1 known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref.ensures.value)) in
+    skip graph known.args.start table (Waits old) (Waits new) top.1 top.0 0 (length graph)
+      known.loop-heap.invariant (others old new top.0 top.1 takes) (still old new top.0 top.1 takes)
+      (ap (λ p. p.is_done) here ∙ known.if-is_done.is)
+
+pub search-search-loop-heap-smaller : search-search-loop-heap-smaller-goal {𝓁}
+search-search-loop-heap-smaller known =
+    let old = known.loop-heap.heap in
+    let new = known.borrow-pop.new in
+    let takes : Takes old (some known.in-Some.field-0) new =
+      subst (λ it. Takes old it new) known.in-Some.is known.pop.ensures.contents in
+    let one : suc (length new) ≡ length old = Perm-length-eq takes in omega only one
+
+pub search-search-in_bounds-value-3 : search-search-in_bounds-value-3-goal {𝓁}
+search-search-in_bounds-value-3 known =
+    let top = known.in-Some.field-0.field-0 in
+    let takes : Takes known.loop-heap.heap (some known.in-Some.field-0) known.borrow-pop.new =
+      subst (λ it. Takes known.loop-heap.heap it known.borrow-pop.new) known.in-Some.is
+        known.pop.ensures.contents in
+    subst (λ t. top.1 < length t) (grind only known.deref_mut-in-Some.ensures.before)
+      (within known.args.graph.now known.args.start known.loop-heap.table known.loop-heap.heap
+        known.borrow-pop.new top.0 top.1 known.loop-heap.invariant takes)
+
+pub search-search-in_bounds-graph : search-search-in_bounds-graph-goal {𝓁}
+search-search-in_bounds-graph known =
+    let top = known.in-Some.field-0.field-0 in
+    let takes : Takes known.loop-heap.heap (some known.in-Some.field-0) known.borrow-pop.new =
+      subst (λ it. Takes known.loop-heap.heap it known.borrow-pop.new) known.in-Some.is
+        known.pop.ensures.contents in
+    omega only
+      (within known.args.graph.now known.args.start known.loop-heap.table known.loop-heap.heap
+          known.borrow-pop.new top.0 top.1 known.loop-heap.invariant takes,
+        known.loop-heap.invariant.linked.0)
+
+pub search-search-follow-requires-clause-place : search-search-follow-requires-clause-place-goal {𝓁}
+search-search-follow-requires-clause-place known =
+    let (knows, last, _) = known.loop-index.invariant in
+    inside known.loop-index.table known.in-Some.field-0.field-0.1
+      (knows.found known.in-Some.field-0.field-0.1 last.0)
+
+pub search-search-follow-requires-clause-steps : search-search-follow-requires-clause-steps-goal {𝓁}
+search-search-follow-requires-clause-steps known =
+    let (knows, last, _) = known.loop-index.invariant in
+    omega only
+      (knows.fewer known.in-Some.field-0.field-0.1 last.0, count-few known.loop-index.table)
+
+pub search-search-returns : search-search-returns-goal {𝓁}
+search-search-returns known =
+    let old = known.loop-heap.heap in
+    let takes : Takes old none known.borrow-pop.new =
+      subst (λ it. Takes old it known.borrow-pop.new) known.in-None.is known.pop.ensures.contents in
+    all-right known.args.graph.now known.args.start known.loop-heap.table (Waits old)
+      known.args.goal known.loop-heap.invariant
+      λ c p it. nothing c p (subst (λ h. Waits h c p) takes.0 it)
+
+pub search-search-returns-then-at-goal : search-search-returns-then-at-goal-goal {𝓁}
+search-search-returns-then-at-goal known =
+    let graph = known.args.graph.now in
+    let start = known.args.start in
+    let table = known.loop-heap.table in
+    let old = known.loop-heap.heap in
+    let new = known.borrow-pop.new in
+    let top = known.in-Some.field-0.field-0 in
+    let at = top.1 in
+    let takes : Takes old (some known.in-Some.field-0) new =
+      subst (λ it. Takes old it new) known.in-Some.is known.pop.ensures.contents in
+    let here : look table at ≡ known.element-value-2.value =
+      look-at table at known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref.ensures.value)) in
+    let here-3 : look table at ≡ known.element-value-3.value =
+      look-at table at known.element-value-3.value
+        (grind only (known.element-value-3.is, known.deref_mut-in-Some.ensures.before)) in
+    let changed : known.borrow-deref_mut-in-Some.new ≡ set table at (finished (look table at)) =
+      grind only (known.deref_mut-in-Some.ensures.before, known.deref_mut-in-Some.ensures.after,
+        known.end-value-2, here-3) in
+    let (knows, last) =
+      picked graph start table old new top.0 at known.loop-heap.invariant takes
+        (λ c p it.
+          grind only
+            (known.pop.ensures.greatest known.in-Some.field-0 (entry c p) known.in-Some.is it))
+        (ap (λ p. p.is_done) here ∙ known.if-is_done.is) in
+    let less = within graph start table old new top.0 at known.loop-heap.invariant takes in
+    subst (λ t. IsRight graph start known.args.goal t) (sym changed)
+      (subst (λ g. IsRight graph start g (set table at (finished (look table at))))
+        known.if-at-goal.is
+        (goal-right graph start (set table at (finished (look table at))) (Waits new) at knows last
+          (omega only (less, known.loop-heap.invariant.linked.0))))
+
+pub search-search-loop-index-init : search-search-loop-index-init-goal {𝓁}
+search-search-loop-index-init known =
+    let graph = known.args.graph.now in
+    let start = known.args.start in
+    let table = known.loop-heap.table in
+    let old = known.loop-heap.heap in
+    let new = known.borrow-pop.new in
+    let top = known.in-Some.field-0.field-0 in
+    let at = top.1 in
+    let takes : Takes old (some known.in-Some.field-0) new =
+      subst (λ it. Takes old it new) known.in-Some.is known.pop.ensures.contents in
+    let here : look table at ≡ known.element-value-2.value =
+      look-at table at known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref.ensures.value)) in
+    let here-3 : look table at ≡ known.element-value-3.value =
+      look-at table at known.element-value-3.value
+        (grind only (known.element-value-3.is, known.deref_mut-in-Some.ensures.before)) in
+    let changed : known.borrow-deref_mut-in-Some.new ≡ set table at (finished (look table at)) =
+      grind only (known.deref_mut-in-Some.ensures.before, known.deref_mut-in-Some.ensures.after,
+        known.end-value-2, here-3) in
+    let (knows, last) =
+      picked graph start table old new top.0 at known.loop-heap.invariant takes
+        (λ c p it.
+          grind only
+            (known.pop.ensures.greatest known.in-Some.field-0 (entry c p) known.in-Some.is it))
+        (ap (λ p. p.is_done) here ∙ known.if-is_done.is) in
+    (subst (λ t. Knows graph start t (Waits new) at 0) (sym changed) knows,
+      subst (λ t. IsLast t at) (sym changed) last, omega)
+
+pub search-search-loop-index-preserved : search-search-loop-index-preserved-goal {𝓁}
+search-search-loop-index-preserved known =
+    let graph = known.args.graph.now in
+    let start = known.args.start in
+    let table = known.loop-index.table in
+    let old = known.loop-index.heap in
+    let new = known.borrow-follow-in-Some.new in
+    let at = known.in-Some.field-0.field-0.1 in
+    let edge = known.element-value-4.value in
+    let next = known.loop-index.index in
+    let (knows, last, counts) = known.loop-index.invariant in
+    let has : HasEdgeAt graph at next edge = (known.element-graph.value, known.element-graph.is,
+      grind only (known.element-value-4.is, known.deref-in-Some.ensures.value)) in
+    let index-is : (next + 1) % address_space known.target ≡ suc next =
+      counts-on next known.len-in-Some.result (address_space known.target) known.loop-index-test.is
+        known.len-in-Some.range known.wide_words.address_space in
+    subst
+      (λ i.
+        Knows graph start known.borrow-follow.new (Waits new) at i
+        × IsLast known.borrow-follow.new at
+        × (length new + open_edges graph known.borrow-follow.new
+            ≤ length known.borrow-pop.new
+              + open_edges graph known.borrow-deref_mut-in-Some.new
+              + i))
+      (sym index-is)
+      (elim known.follow.ensures.followed [
+        | inl (useless, same-table, same-heap) ↦
+            subst
+              (λ t.
+                Knows graph start t (Waits new) at (suc next)
+                × IsLast t at
+                × (length new + open_edges graph t
+                    ≤ length known.borrow-pop.new
+                      + open_edges graph known.borrow-deref_mut-in-Some.new
+                      + suc next))
+              (sym same-table)
+              (subst
+                (λ h.
+                  Knows graph start table (Waits h) at (suc next)
+                  × IsLast table at
+                  × (length h + open_edges graph table
+                      ≤ length known.borrow-pop.new
+                        + open_edges graph known.borrow-deref_mut-in-Some.new
+                        + suc next))
+                (sym same-heap)
+                (pass graph start table (Waits old) at next edge knows last has useless, last,
+                  omega only counts))
+        | inr (useful, new-table, more) ↦
+            let cost = (look table at).cost + edge.cost in
+            let (knows-more, still-last) =
+              improve graph start table (Waits old) (Waits new) at next edge knows last has
+                (omega only known.ranges-value.value-cost) useful (newest old new cost edge.to more)
+                (kept old new cost edge.to more) (added old new cost edge.to more) in
+            let one : length new ≡ suc (length old) = Perm-length-eq more in
+            let edges : open_edges graph (set table edge.to (better table at edge))
+                ≡ open_edges graph table =
+              edges-same graph table edge.to (better table at edge) (sym useful.1) in
+            subst
+              (λ t.
+                Knows graph start t (Waits new) at (suc next)
+                × IsLast t at
+                × (length new + open_edges graph t
+                    ≤ length known.borrow-pop.new
+                      + open_edges graph known.borrow-deref_mut-in-Some.new
+                      + suc next))
+              (sym new-table) (knows-more, still-last, omega only (one, edges, counts))
+      ])
+
+pub search-search-loop-heap-preserved-2 : search-search-loop-heap-preserved-2-goal {𝓁}
+search-search-loop-heap-preserved-2 known =
+    finish known.args.graph.now known.args.start known.loop-index.table
+      (Waits known.loop-index.heap) known.in-Some.field-0.field-0.1 known.loop-index.index
+      known.element-graph.value known.loop-index.invariant.0 known.element-graph.is
+      (omega only (known.loop-index-test.is, known.len-in-Some.ensures.value))
+
+pub search-search-loop-heap-smaller-2 : search-search-loop-heap-smaller-2-goal {𝓁}
+search-search-loop-heap-smaller-2 known =
+    let graph = known.args.graph.now in
+    let table = known.loop-heap.table in
+    let old = known.loop-heap.heap in
+    let new = known.borrow-pop.new in
+    let top = known.in-Some.field-0.field-0 in
+    let at = top.1 in
+    let takes : Takes old (some known.in-Some.field-0) new =
+      subst (λ it. Takes old it new) known.in-Some.is known.pop.ensures.contents in
+    let here : look table at ≡ known.element-value-2.value =
+      look-at table at known.element-value-2.value
+        (grind only (known.element-value-2.is, known.deref.ensures.value)) in
+    let here-3 : look table at ≡ known.element-value-3.value =
+      look-at table at known.element-value-3.value
+        (grind only (known.element-value-3.is, known.deref_mut-in-Some.ensures.before)) in
+    let changed : known.borrow-deref_mut-in-Some.new ≡ set table at (finished (look table at)) =
+      grind only (known.deref_mut-in-Some.ensures.before, known.deref_mut-in-Some.ensures.after,
+        known.end-value-2, here-3) in
+    let one : suc (length new) ≡ length old = Perm-length-eq takes in
+    let fewer : open_edges graph (set table at (finished (look table at)))
+          + length known.element-graph.value
+        ≡ open_edges graph table =
+      edges-fewer graph table at (finished (look table at)) known.element-graph.value
+        known.element-graph.is
+        (within graph known.args.start table old new top.0 at known.loop-heap.invariant takes)
+        (ap (λ p. p.is_done) here ∙ known.if-is_done.is) refl in
+    omega only (one, fewer, ap (open_edges graph) changed, known.loop-index.invariant.2,
+      known.loop-index.is-between, known.len-in-Some.ensures.value)

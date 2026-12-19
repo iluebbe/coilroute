@@ -1,0 +1,13 @@
+//! The cheapest routes through a graph. `specs/` says what each function gives.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod graph;
+mod search;
+
+pub use graph::{Edge, Route};
+pub use search::{costs, route};
+
+#[cfg(test)]
+mod tests;

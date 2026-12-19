@@ -1,0 +1,119 @@
+//! The algorithm of Edsger W. Dijkstra, with a heap.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use crate::graph::{Edge, Place, Route};
+
+ghost { use Rattle.coilroute.specs.Paths as paths };
+ghost { use Rattle.coilroute.specs.Search as state };
+ghost { from Rattle.core.specs.Traits.Cmp use Perm };
+ghost { from native.List use get_elem?, length, set };
+ghost { from std.List use ◌∷◌ };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Option use some };
+
+/// A cheapest route from the start to the goal, and `None` if there is no route.
+///
+/// Edges to places that the graph doesn't have lead nowhere. The time grows with the number of edges times its
+/// logarithm, and the search ends at the goal.
+pub fn route(graph: &[Vec<Edge>], start: usize, goal: usize) -> Option<Route>
+    ensures { paths.IsCheapest graph.now start goal result }
+{
+    if goal >= graph.len() {
+        return None;
+    }
+    let table = search(graph, start, goal);
+    if !table[goal].is_found {
+        return None;
+    }
+    let places = places_to(&table, goal);
+    Some(Route { places, cost: table[goal].cost })
+}
+
+/// What a cheapest route from the start to each place costs, and `None` where there is no route.
+pub fn costs(graph: &[Vec<Edge>], start: usize) -> Vec<Option<u128>>
+    ensures places { length result ≡ length graph.now }
+    ensures cheapest { (goal cost : _) → get_elem? result goal ≡ some cost → paths.IsCost graph.now start goal cost }
+{
+    let table = search(graph, start, graph.len());
+    let mut costs = Vec::new();
+    for place in &table {
+        costs.push(if place.is_found { Some(place.cost) } else { None });
+    }
+    costs
+}
+
+/// Goes from place to place, the cheapest first, until the goal is done or nothing is left.
+fn search(graph: &[Vec<Edge>], start: usize, goal: usize) -> Vec<Place>
+    ensures { state.IsRight graph.now start goal result }
+{
+    let mut table = Vec::new();
+    for _ in 0..graph.len() {
+        table.push(Place { is_found: false, is_done: false, cost: 0, from: 0, steps: 0 });
+    }
+    if start >= graph.len() {
+        return table;
+    }
+    table[start] = Place { is_found: true, is_done: false, cost: 0, from: start, steps: 0 };
+    let mut heap = BinaryHeap::new();
+    heap.push(Reverse((0, start)));
+    while let Some(Reverse((_, at))) = heap.pop() {
+        if table[at].is_done {
+            continue;
+        }
+        table[at].is_done = true;
+        if at == goal {
+            return table;
+        }
+        for index in 0..graph[at].len() {
+            follow(&mut table, &mut heap, at, graph[at][index]);
+        }
+    }
+    table
+}
+
+/// Takes an edge from a place that is done, if that is a cheaper route.
+fn follow(table: &mut Vec<Place>, heap: &mut BinaryHeap<Reverse<(u128, usize)>>, from: usize, edge: Edge)
+    requires place { from < length table.old }
+    requires steps { (state.look table.old from).steps < length table.old }
+    requires cost { (state.look table.old from).cost ≤ (state.look table.old from).steps * 18446744073709551615 }
+    ensures followed {
+        (state.IsUseless table.old from edge × table.new ≡ table.old × heap.new ≡ heap.old)
+        ⊎ (state.IsUseful table.old from edge
+            × table.new ≡ set table.old edge.to (state.better table.old from edge)
+            × Perm heap.new (record { field-0 = ((state.look table.old from).cost + edge.cost, edge.to) } ∷ heap.old))
+    }
+{
+    if edge.to >= table.len() {
+        return;
+    }
+    let last = table[from];
+    let old = table[edge.to];
+    let cost = last.cost + edge.cost as u128;
+    if old.is_done || old.is_found && old.cost <= cost {
+        return;
+    }
+    table[edge.to] = Place { is_found: true, is_done: false, cost, from, steps: last.steps + 1 };
+    heap.push(Reverse((cost, edge.to)));
+}
+
+/// The places of the route that the table has for the goal.
+fn places_to(table: &[Place], goal: usize) -> Vec<usize>
+    requires links { state.HasLinks table.now }
+    requires found { state.IsFound table.now goal }
+    ensures {
+        (graph start : _)
+        → state.IsLinked graph start table.now
+        → paths.IsRoute graph start result goal (state.look table.now goal).cost
+    }
+{
+    let mut places = Vec::new();
+    let mut at = goal;
+    while table[at].steps > 0 {
+        places.push(at);
+        at = table[at].from;
+    }
+    places.reverse();
+    places
+}

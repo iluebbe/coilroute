@@ -1,0 +1,77 @@
+-- What the heap says about the places that wait in it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Entries ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.coilroute.crate.proofs.TableLaws use same
+from Rattle.core.types use cmp-Reverse
+from std.List use
+    List, Mem, Mem-prop, Perm, [], eq-or-mem_of_mem-cons, mem-cons_of_mem, mem-cons_self,
+    not-mem-nil, ◌∷◌
+from std.List.Perm use mem_iff, rfl
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Path use ap, ◌≡◌
+
+abbrev pub Entry : Type 0
+Entry = cmp-Reverse (ℕ × ℕ)
+
+abbrev pub entry : (cost place : ℕ) → Entry
+entry cost place = record { field-0 = (cost, place) }
+
+abbrev pub Waits : List Entry → (cost place : ℕ) → Type 0
+Waits heap cost place = Mem (entry cost place) heap
+
+-- The heap without the entry that came out.
+pub others : (old new : List Entry) (cost place : ℕ)
+    → Perm (entry cost place ∷ new) old
+    → (c p : ℕ) → Waits old c p
+    → ((c ≡ cost) × (p ≡ place)) ⊎ Waits new c p
+others old new cost place same-entries c p it =
+    let all : Mem (entry c p) (entry cost place ∷ new) = (mem_iff same-entries).1 it in
+    elim (same c cost) [
+      | inr apart ↦ inr (remains all λ is. apart (ap (λ e. e.field-0.0) is))
+      | inl is-cost ↦ elim (same p place) [
+        | inr apart ↦ inr (remains all λ is. apart (ap (λ e. e.field-0.1) is))
+        | inl is-place ↦ inl (is-cost, is-place)
+      ]
+    ]
+  where
+    remains : {a b : Entry} {list : List Entry} → Mem a (b ∷ list) → (a ≡ b → ⊥) → Mem a list
+    remains it apart =
+        ∥∥₁_elim (eq-or-mem_of_mem-cons it) Mem-prop
+          λ which. elim which [ inl is ↦ absurd (apart is) | inr rest ↦ rest ]
+
+pub still : (old new : List Entry) (cost place : ℕ)
+    → Perm (entry cost place ∷ new) old
+    → (c p : ℕ) → Waits new c p
+    → Waits old c p
+still old new cost place same-entries c p it =
+    (mem_iff same-entries).0 (mem-cons_of_mem (entry cost place) it)
+
+pub out : (old new : List Entry) (cost place : ℕ)
+    → Perm (entry cost place ∷ new) old
+    → Waits old cost place
+out old new cost place same-entries = (mem_iff same-entries).0 mem-cons_self
+
+-- The heap with an entry more.
+pub added : (old new : List Entry) (cost place : ℕ)
+    → Perm new (entry cost place ∷ old)
+    → (c p : ℕ) → Waits new c p
+    → ((c ≡ cost) × (p ≡ place)) ⊎ Waits old c p
+added old new cost place same-entries c p it =
+    others (entry cost place ∷ old) old cost place rfl c p ((mem_iff same-entries).0 it)
+
+pub newest : (old new : List Entry) (cost place : ℕ)
+    → Perm new (entry cost place ∷ old)
+    → Waits new cost place
+newest old new cost place same-entries = (mem_iff same-entries).1 mem-cons_self
+
+pub kept : (old new : List Entry) (cost place : ℕ)
+    → Perm new (entry cost place ∷ old)
+    → (c p : ℕ) → Waits old c p
+    → Waits new c p
+kept old new cost place same-entries c p it =
+    (mem_iff same-entries).1 (mem-cons_of_mem (entry cost place) it)
+
+pub nothing : (cost place : ℕ) → Waits [] cost place → ⊥
+nothing cost place it = not-mem-nil it

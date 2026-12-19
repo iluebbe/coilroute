@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.coilroute.crate.given use
+    search-costs-given, search-places_to-given, search-search-given
+from Rattle.coilroute.crate.proofs.Entries use Waits
+from Rattle.coilroute.specs.Search use IsBlank, IsLast, IsTail, Knows, cost_of, look, open_edges
+from native.List use length
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub search-search {𝓁} : search-search-given {𝓁, _}
+search-search = record {
+  loop-table = λ now. IsBlank now.table × (length now.table ≡ now.for-counter);
+  loop-heap =
+      λ now. Knows now.graph.now now.start now.table (Waits now.heap) (length now.graph.now) 0;
+  loop-heap-measure = λ now. length now.heap + open_edges now.graph now.table;
+  loop-index = λ now.
+      Knows now.graph.now now.start now.table (Waits now.heap) now.at now.index
+      × IsLast now.table now.at
+      × (length now.heap + open_edges now.graph.now now.table
+          ≤ length now.heap-initial + open_edges now.graph.now now.table-initial + now.index);
+}
+
+abbrev pub search-costs {𝓁} : search-costs-given {𝓁, _}
+search-costs = record {
+  loop-place = λ now. now.costs ++ map cost_of now.place-iterator ≡ map cost_of now.table;
+}
+
+abbrev pub search-places_to {𝓁} : search-places_to-given {𝓁, _}
+search-places_to = record {
+  loop-table = λ now. IsTail now.table.now now.goal now.at now.places;
+  loop-table-measure = λ now. (look now.table now.at).steps;
+}

@@ -1,0 +1,49 @@
+-- What a route is, and what a cheapest one costs. Places are numbers, and a graph has a list of edges for each.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.coilroute.types use graph-Edge as Edge, graph-Route as Route
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Graph : Type 0
+Graph = List (List Edge)
+
+abbrev pub HasEdgeAt : Graph → (from index : ℕ) → Edge → Type 0
+HasEdgeAt graph from index edge =
+    (edges : List Edge) × (get_elem? graph from ≡ some edges) × (get_elem? edges index ≡ some edge)
+
+-- One edge goes from one place to the other with this cost. There may be more.
+abbrev pub HasEdge : Graph → (from to cost : ℕ) → Type 0
+HasEdge graph from to cost =
+    (index : ℕ) × (edge : Edge) × HasEdgeAt graph from index edge
+    × (edge.to ≡ to)
+    × (edge.cost ≡ cost)
+
+-- The places after the start, where an edge leads from each to the next, and what these cost together.
+abbrev pub IsRoute : Graph → (start : ℕ) (places : List ℕ) (goal cost : ℕ) → Type 0
+IsRoute graph start [] goal cost = (start < length graph) × (start ≡ goal) × (cost ≡ 0)
+IsRoute graph start (next ∷ places) goal cost =
+    (first : ℕ) × (others : ℕ) × HasEdge graph start next first
+    × IsRoute graph next places goal others
+    × (cost ≡ first + others)
+
+abbrev pub HasNoRoute : Graph → (start goal : ℕ) → Type 0
+HasNoRoute graph start goal =
+    (places : List ℕ) (cost : ℕ) → IsRoute graph start places goal cost → ⊥
+
+abbrev pub IsLowest : Graph → (start goal cost : ℕ) → Type 0
+IsLowest graph start goal cost =
+    (places : List ℕ) (other : ℕ) → IsRoute graph start places goal other → cost ≤ other
+
+-- What a search for a route may give.
+abbrev pub IsCheapest : Graph → (start goal : ℕ) → Option Route → Type 0
+IsCheapest graph start goal none = HasNoRoute graph start goal
+IsCheapest graph start goal (some route) =
+    IsRoute graph start route.places goal route.cost × IsLowest graph start goal route.cost
+
+abbrev pub IsCost : Graph → (start goal : ℕ) → Option ℕ → Type 0
+IsCost graph start goal none = HasNoRoute graph start goal
+IsCost graph start goal (some cost) =
+    ((places : List ℕ) × IsRoute graph start places goal cost) × IsLowest graph start goal cost

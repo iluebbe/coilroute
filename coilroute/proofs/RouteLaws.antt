@@ -1,0 +1,115 @@
+-- Going back through the table gives the route, and all costs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.coilroute.crate.proofs.TableLaws use inside
+from Rattle.coilroute.specs.Paths use Graph, IsCost, IsRoute
+from Rattle.coilroute.specs.Search use
+    HasLinks, IsFound, IsLinked, IsRight, IsTail, Place, cost_of, look
+from native.List use get_elem?, length
+from std.List use List, [], map, reverse, reverse_aux, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+reverse-last : (places after : List ℕ) (place : ℕ)
+    → reverse_aux (places ++ [ place ]) after ≡ place ∷ reverse_aux places after
+reverse-last [] after place = refl
+reverse-last (first ∷ places) after place = reverse-last places (first ∷ after) place
+
+pub tail-begins : (table : List Place) (goal : ℕ) → IsFound table goal → IsTail table goal goal []
+tail-begins table goal is = (is,
+    λ graph start linked. (0, (omega only (inside table goal is, linked.0), refl, refl), omega))
+
+pub back : (table : List Place) (at : ℕ)
+    → HasLinks table
+    → IsFound table at
+    → 0 < (look table at).steps
+    → (look table (look table at).from).steps < (look table at).steps
+back table at (graph, start, linked) is some-steps = elim (linked.1 at is) [
+  | inl (_, _, none-left) ↦ absurd (omega only (some-steps, none-left))
+  | inr (_, _, _, _, _, steps) ↦ omega only steps
+]
+
+pub tail-more : (table : List Place) (goal at : ℕ) (places : List ℕ)
+    → HasLinks table
+    → IsTail table goal at places
+    → 0 < (look table at).steps
+    → IsTail table goal (look table at).from (places ++ [ at ])
+tail-more table goal at places (graph, start, linked) (is, gives) some-steps =
+    (elim (linked.1 at is) [
+      | inl (_, _, none-left) ↦ absurd (omega only (some-steps, none-left))
+      | inr (_, found, _, _, _, _) ↦ found
+    ],
+      λ graph start linked. elim (linked.1 at is) [
+        | inl (_, _, none-left) ↦ absurd (omega only (some-steps, none-left))
+        | inr (first, _, _, has, costs, _) ↦
+            let (cost, route, total) = gives graph start linked in
+            (first + cost,
+              subst (λ it. IsRoute graph (look table at).from it goal (first + cost))
+                (sym (reverse-last places [] at)) (first, cost, has, route, refl),
+              omega only (costs, total))
+      ])
+
+pub tail-ends : (table : List Place) (goal at : ℕ) (places : List ℕ)
+    → IsTail table goal at places
+    → (look table at).steps ≡ 0
+    → (graph : Graph) (start : ℕ) → IsLinked graph start table
+    → IsRoute graph start (reverse places) goal (look table goal).cost
+tail-ends table goal at places (is, gives) no-steps graph start linked =
+    let (cost, route, total) = gives graph start linked in
+    elim (linked.1 at is) [
+      | inl (begins, free, _) ↦
+          let same-cost : cost ≡ (look table goal).cost = omega only (total, free) in
+          subst (λ c. IsRoute graph start (reverse places) goal c) same-cost
+            (subst (λ p. IsRoute graph p (reverse places) goal cost) begins route)
+      | inr (_, _, _, _, _, steps) ↦ absurd (omega only (steps, no-steps))
+    ]
+
+-- ---- All costs
+
+pub length-costs : (table : List Place) → length (map cost_of table) ≡ length table
+length-costs [] = refl
+length-costs (it ∷ table) = ap suc (length-costs table)
+
+pub cost-at : (table : List Place) (at : ℕ) (cost : _)
+    → get_elem? (map cost_of table) at ≡ some cost
+    → (cost ≡ cost_of (look table at)) × (at < length table)
+cost-at [] at cost is = absurd (grind only is)
+cost-at (it ∷ table) zero cost is = (grind only is, omega)
+cost-at (it ∷ table) (suc at) cost is =
+    let (its, less) = cost-at table at cost is in (its, omega only less)
+
+pub tail-of : (table : List Place)
+    → HasLinks table
+    → (goal : ℕ) → IsFound table goal
+    → (n at : ℕ) (places : List ℕ) → (look table at).steps ≤ n
+    → IsTail table goal at places
+    → (graph : Graph) (start : ℕ) → IsLinked graph start table
+    → (it : List ℕ) × IsRoute graph start it goal (look table goal).cost
+tail-of table links goal is zero at places few tail graph start linked =
+    (reverse places, tail-ends table goal at places tail (omega only few) graph start linked)
+tail-of table links goal is (suc n) at places few tail graph start linked =
+    elim (linked.1 at tail.0) [
+      | inl (_, _, none-left) ↦
+          (reverse places, tail-ends table goal at places tail none-left graph start linked)
+      | inr (_, _, _, _, _, steps) ↦
+          tail-of table links goal is n (look table at).from (places ++ [ at ])
+            (omega only (steps, few)) (tail-more table goal at places links tail (omega only steps))
+            graph start linked
+    ]
+
+pub cost-right : (graph : Graph) (start : ℕ) (table : List Place) (goal : ℕ) (cost : _)
+    → IsRight graph start (length graph) table
+    → get_elem? (map cost_of table) goal ≡ some cost
+    → IsCost graph start goal cost
+cost-right graph start table goal none right is =
+    let its = (cost-at table goal none is).0 in
+    λ places cost route. absurd (grind only (its, (right.1 goal places cost (inr omega) route).0))
+cost-right graph start table goal (some cost) right is =
+    let its = (cost-at table goal (some cost) is).0 in
+    let found : IsFound table goal = grind only its in
+    let costs : cost ≡ (look table goal).cost = grind only (its, found) in
+    (subst (λ c. (places : List ℕ) × IsRoute graph start places goal c) (sym costs)
+        (tail-of table (graph, start, right.0) goal found (look table goal).steps goal [] omega
+          (tail-begins table goal found) graph start right.0),
+      λ places other route. omega only (costs, (right.1 goal places other (inr omega) route).1))

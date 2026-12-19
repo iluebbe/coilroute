@@ -1,0 +1,143 @@
+-- What the functions inside the crate promise each other. No public contract mentions it.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.coilroute.specs.Paths use Edge, Graph, HasEdge, HasEdgeAt, IsRoute
+pub from Rattle.coilroute.types use graph-Place as Place
+from native.List use get_or, length
+from std.Bool use cond, false, true
+from std.List use List, [], reverse, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub missing : Place
+missing = record { is_found = false; is_done = false; cost = 0; from = 0; steps = 0 }
+
+abbrev pub look : List Place → ℕ → Place
+look table place = get_or table place missing
+
+abbrev pub IsFound : List Place → ℕ → Type 0
+IsFound table place = (look table place).is_found ≡ true
+
+abbrev pub IsDone : List Place → ℕ → Type 0
+IsDone table place = (look table place).is_done ≡ true
+
+abbrev pub IsOpen : List Place → ℕ → Type 0
+IsOpen table place = IsFound table place × ((look table place).is_done ≡ false)
+
+abbrev pub IsBlank : List Place → Type 0
+IsBlank table = (place : ℕ) → look table place ≡ missing
+
+abbrev pub IsWithin : List Place → (place cost : ℕ) → Type 0
+IsWithin table place cost = IsFound table place × ((look table place).cost ≤ cost)
+
+-- The route to a place is that to another, which is done, and one edge more.
+abbrev pub Continues : Graph → List Place → (place : ℕ) → Type 0
+Continues graph table place =
+    (cost : ℕ) × IsFound table (look table place).from
+    × IsDone table (look table place).from
+    × HasEdge graph (look table place).from place cost
+    × ((look table place).cost ≡ (look table (look table place).from).cost + cost)
+    × ((look table place).steps ≡ suc (look table (look table place).from).steps)
+
+abbrev pub Begins : (start : ℕ) → List Place → (place : ℕ) → Type 0
+Begins start table place =
+    (place ≡ start) × ((look table place).cost ≡ 0) × ((look table place).steps ≡ 0)
+
+abbrev pub IsLinked : Graph → (start : ℕ) → List Place → Type 0
+IsLinked graph start table =
+    (length table ≡ length graph)
+    × ((place : ℕ) → IsFound table place → Begins start table place ⊎ Continues graph table place)
+
+abbrev pub HasLinks : List Place → Type 0
+HasLinks table = (graph : Graph) × (start : ℕ) × IsLinked graph start table
+
+-- ---- What ends the search
+
+abbrev pub count_done : List Place → ℕ
+count_done [] = 0
+count_done (it ∷ table) = cond it.is_done (suc (count_done table)) (count_done table)
+
+-- How many edges belong to places that aren't done.
+abbrev pub open_edges : Graph → List Place → ℕ
+open_edges [] table = 0
+open_edges (edges ∷ graph) [] = 0
+open_edges (edges ∷ graph) (it ∷ table) =
+    cond it.is_done (open_edges graph table) (length edges + open_edges graph table)
+
+-- ---- What the search knows between two steps
+
+-- `Waits cost place` says what the heap has. Of the edges of `at`, only those before `next` were followed yet.
+pub record Knows (graph : Graph) (start : ℕ) (table : List Place)
+    (Waits : (cost place : ℕ) → Type 0) (at next : ℕ) : Type 0 where
+  pub linked : IsLinked graph start table
+  pub begins : IsWithin table start 0
+  pub found : (place : ℕ) → IsDone table place → IsFound table place
+  pub bounded : (place : ℕ)
+      → IsFound table place
+      → ((look table place).cost ≤ (look table place).steps * 18446744073709551615)
+        × ((look table place).steps ≤ count_done table)
+  pub fewer : (place : ℕ) → IsDone table place → (look table place).steps < count_done table
+  pub ordered : (one other : ℕ)
+      → IsDone table one
+      → IsOpen table other
+      → (look table one).cost ≤ (look table other).cost
+  pub followed : (place index : ℕ) (edge : Edge)
+      → IsDone table place
+      → (place ≡ at → index < next)
+      → HasEdgeAt graph place index edge
+      → edge.to < length graph
+      → IsWithin table edge.to ((look table place).cost + edge.cost)
+  pub waits : (place : ℕ) → IsOpen table place → Waits (look table place).cost place
+  pub known : (cost place : ℕ) → Waits cost place → IsWithin table place cost
+
+-- No place that is done costs more than this one, which is done too.
+abbrev pub IsLast : List Place → (at : ℕ) → Type 0
+IsLast table at =
+    IsDone table at
+    × ((place : ℕ) → IsDone table place → (look table place).cost ≤ (look table at).cost)
+
+abbrev pub better : List Place → (from : ℕ) → Edge → Place
+better table from edge = record {
+  is_found = true;
+  is_done = false;
+  cost = (look table from).cost + edge.cost;
+  from = from;
+  steps = suc (look table from).steps;
+}
+
+-- The edge gives no cheaper route.
+abbrev pub IsUseless : List Place → (from : ℕ) → Edge → Type 0
+IsUseless table from edge =
+    (length table ≤ edge.to)
+    ⊎ IsDone table edge.to
+    ⊎ IsWithin table edge.to ((look table from).cost + edge.cost)
+
+abbrev pub IsUseful : List Place → (from : ℕ) → Edge → Type 0
+IsUseful table from edge =
+    (edge.to < length table)
+    × ((look table edge.to).is_done ≡ false)
+    × (IsFound table edge.to → (look table from).cost + edge.cost < (look table edge.to).cost)
+
+-- ---- What it gives
+
+-- The places after `at` on the route to the goal, the last first.
+abbrev pub IsTail : List Place → (goal at : ℕ) (places : List ℕ) → Type 0
+IsTail table goal at places =
+    IsFound table at
+    × ((graph : Graph) (start : ℕ)
+        → IsLinked graph start table
+        → (cost : ℕ) × IsRoute graph at (reverse places) goal cost
+          × ((look table at).cost + cost ≡ (look table goal).cost))
+
+abbrev pub cost_of : Place → Option ℕ
+cost_of it = cond it.is_found (some it.cost) none
+
+-- The table is right for the goal, and for all places if the graph doesn't have the goal.
+abbrev pub IsRight : Graph → (start goal : ℕ) → List Place → Type 0
+IsRight graph start goal table =
+    IsLinked graph start table
+    × ((place : ℕ) (places : List ℕ) (cost : ℕ)
+        → (place ≡ goal) ⊎ (length graph ≤ goal)
+        → IsRoute graph start places place cost
+        → IsWithin table place cost)

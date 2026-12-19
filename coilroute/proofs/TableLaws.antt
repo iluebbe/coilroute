@@ -1,0 +1,111 @@
+-- How the table changes at one place, and what that does to the counts.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.coilroute.specs.Paths use Edge, Graph
+from Rattle.coilroute.specs.Search use
+    IsBlank, IsFound, Place, count_done, look, missing, open_edges
+from native.List use get_elem?, length, set
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+pub same : (a b : ℕ) → (a ≡ b) ⊎ (a ≡ b → ⊥)
+same zero zero = inl refl
+same zero (suc b) = inr λ is. omega only is
+same (suc a) zero = inr λ is. omega only is
+same (suc a) (suc b) = elim (same a b) [
+  | inl is ↦ inl (ap suc is)
+  | inr other ↦ inr λ is. other (omega only is)
+]
+
+pub either : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+either true = inl refl
+either false = inr refl
+
+pub look-at :
+    (table : List Place) (at : ℕ) (it : Place) → get_elem? table at ≡ some it → look table at ≡ it
+look-at [] at it is = absurd (grind only is)
+look-at (first ∷ table) zero it is = grind only is
+look-at (first ∷ table) (suc at) it is = look-at table at it is
+
+pub inside : (table : List Place) (at : ℕ) → IsFound table at → at < length table
+inside [] at is = absurd (grind only is)
+inside (first ∷ table) zero is = omega
+inside (first ∷ table) (suc at) is = omega only (inside table at is)
+
+pub set-here :
+    (table : List Place) (at : ℕ) (it : Place) → at < length table → look (set table at it) at ≡ it
+set-here [] at it less = absurd omega
+set-here (first ∷ table) zero it less = refl
+set-here (first ∷ table) (suc at) it less = set-here table at it omega
+
+pub set-away : (table : List Place) (at place : ℕ) (it : Place)
+    → (place ≡ at → ⊥)
+    → look (set table at it) place ≡ look table place
+set-away [] at place it other = refl
+set-away (first ∷ table) zero zero it other = absurd (other refl)
+set-away (first ∷ table) zero (suc place) it other = refl
+set-away (first ∷ table) (suc at) zero it other = refl
+set-away (first ∷ table) (suc at) (suc place) it other =
+    set-away table at place it λ is. other (ap suc is)
+
+pub blank-more : (table : List Place) → IsBlank table → IsBlank (table ++ [ missing ])
+blank-more [] blank zero = refl
+blank-more [] blank (suc place) = refl
+blank-more (first ∷ table) blank zero = blank 0
+blank-more (first ∷ table) blank (suc place) = blank-more table (λ it. blank (suc it)) place
+
+-- ---- Counts
+
+pub count-few : (table : List Place) → count_done table ≤ length table
+count-few [] = omega
+count-few (first ∷ table) = grind only (count-few table)
+
+pub count-blank : (table : List Place) → IsBlank table → count_done table ≡ 0
+count-blank [] blank = refl
+count-blank (first ∷ table) blank = grind only (blank 0, count-blank table λ it. blank (suc it))
+
+pub count-same : (table : List Place) (at : ℕ) (it : Place)
+    → it.is_done ≡ (look table at).is_done
+    → count_done (set table at it) ≡ count_done table
+count-same [] at it is = refl
+count-same (first ∷ table) zero it is = grind only is
+count-same (first ∷ table) (suc at) it is = grind only (count-same table at it is)
+
+pub count-more : (table : List Place) (at : ℕ) (it : Place)
+    → at < length table
+    → (look table at).is_done ≡ false
+    → it.is_done ≡ true
+    → count_done (set table at it) ≡ suc (count_done table)
+count-more [] at it less before after = absurd omega
+count-more (first ∷ table) zero it less before after = grind only (before, after)
+count-more (first ∷ table) (suc at) it less before after =
+    grind only (count-more table at it omega before after)
+
+pub edges-same : (graph : Graph) (table : List Place) (at : ℕ) (it : Place)
+    → it.is_done ≡ (look table at).is_done
+    → open_edges graph (set table at it) ≡ open_edges graph table
+edges-same [] table at it is = refl
+edges-same (edges ∷ graph) [] at it is = refl
+edges-same (edges ∷ graph) (first ∷ table) zero it is = grind only is
+edges-same (edges ∷ graph) (first ∷ table) (suc at) it is =
+    grind only (edges-same graph table at it is)
+
+pub edges-fewer : (graph : Graph) (table : List Place) (at : ℕ) (it : Place) (edges : List Edge)
+    → get_elem? graph at ≡ some edges
+    → at < length table
+    → (look table at).is_done ≡ false
+    → it.is_done ≡ true
+    → open_edges graph (set table at it) + length edges ≡ open_edges graph table
+edges-fewer [] table at it edges has less before after = absurd (grind only has)
+edges-fewer (its ∷ graph) [] at it edges has less before after = absurd omega
+edges-fewer (its ∷ graph) (first ∷ table) zero it edges has less before after =
+    grind only (has, before, after)
+edges-fewer (its ∷ graph) (first ∷ table) (suc at) it edges has less before after =
+    grind only (edges-fewer graph table at it edges has omega before after)
+
+pub length-more : (table : List Place) (it : Place) → length (table ++ [ it ]) ≡ suc (length table)
+length-more [] it = refl
+length-more (first ∷ table) it = ap suc (length-more table it)

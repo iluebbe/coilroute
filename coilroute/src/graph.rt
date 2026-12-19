@@ -1,0 +1,29 @@
+//! A graph has a list of edges for each place. Places are numbers, from 0.
+
+/// A way to another place, and what it costs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Edge {
+    pub to: usize,
+    pub cost: u64,
+}
+
+/// The places after the start, up to the goal, and what all edges between them cost.
+#[derive(Drop, Clone, PartialEq, Eq)]
+pub struct Route {
+    pub places: Vec<usize>,
+    pub cost: u128,
+}
+
+/// What the search knows about a place.
+#[derive(Clone, Copy)]
+pub(crate) struct Place {
+    /// Whether there is a route yet.
+    pub(crate) is_found: bool,
+    /// Whether no route can be cheaper.
+    pub(crate) is_done: bool,
+    /// What the cheapest route so far costs.
+    pub(crate) cost: u128,
+    /// The place before it on that route, and how many edges the route has.
+    pub(crate) from: usize,
+    pub(crate) steps: usize,
+}
