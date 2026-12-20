@@ -4,6 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 pub from Rattle.coilroute.types use graph-Edge as Edge, graph-Route as Route
 from native.List use get_elem?, length
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -29,6 +30,15 @@ IsRoute graph start (next ∷ places) goal cost =
     × IsRoute graph next places goal others
     × (cost ≡ first + others)
 
+abbrev pub IsIn : (place : ℕ) (places : List ℕ) → Type 0
+IsIn place [] = ⊥
+IsIn place (first ∷ places) = (place ≡ first) ⊎ IsIn place places
+
+-- No place is there twice.
+abbrev pub AreDistinct : (places : List ℕ) → Type 0
+AreDistinct [] = Unit
+AreDistinct (place ∷ places) = (IsIn place places → ⊥) × AreDistinct places
+
 abbrev pub HasNoRoute : Graph → (start goal : ℕ) → Type 0
 HasNoRoute graph start goal =
     (places : List ℕ) (cost : ℕ) → IsRoute graph start places goal cost → ⊥
@@ -41,7 +51,9 @@ IsLowest graph start goal cost =
 abbrev pub IsCheapest : Graph → (start goal : ℕ) → Option Route → Type 0
 IsCheapest graph start goal none = HasNoRoute graph start goal
 IsCheapest graph start goal (some route) =
-    IsRoute graph start route.places goal route.cost × IsLowest graph start goal route.cost
+    IsRoute graph start route.places goal route.cost
+    × IsLowest graph start goal route.cost
+    × AreDistinct (start ∷ route.places)
 
 abbrev pub IsCost : Graph → (start goal : ℕ) → Option ℕ → Type 0
 IsCost graph start goal none = HasNoRoute graph start goal

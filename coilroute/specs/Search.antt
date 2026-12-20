@@ -121,10 +121,17 @@ IsUseful table from edge =
 
 -- ---- What it gives
 
+-- The routes to these places have more and more edges, the first more than `steps`. So no place is there twice.
+abbrev pub Climbs : List Place → (steps : ℕ) (places : List ℕ) → Type 0
+Climbs table steps [] = Unit
+Climbs table steps (place ∷ places) =
+    (steps < (look table place).steps) × Climbs table (look table place).steps places
+
 -- The places after `at` on the route to the goal, the last first.
 abbrev pub IsTail : List Place → (goal at : ℕ) (places : List ℕ) → Type 0
 IsTail table goal at places =
     IsFound table at
+    × Climbs table (look table at).steps (reverse places)
     × ((graph : Graph) (start : ℕ)
         → IsLinked graph start table
         → (cost : ℕ) × IsRoute graph at (reverse places) goal cost

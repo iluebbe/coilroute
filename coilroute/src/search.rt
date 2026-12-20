@@ -13,7 +13,7 @@ ghost { from std.List use ◌∷◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Option use some };
 
-/// A cheapest route from the start to the goal, and `None` if there is no route.
+/// A cheapest route from the start to the goal, which goes to no place twice, and `None` if there is no route.
 ///
 /// Edges to places that the graph doesn't have lead nowhere. The time grows with the number of edges times its
 /// logarithm, and the search ends at the goal.
@@ -106,6 +106,7 @@ fn places_to(table: &[Place], goal: usize) -> Vec<usize>
         (graph start : _)
         → state.IsLinked graph start table.now
         → paths.IsRoute graph start result goal (state.look table.now goal).cost
+          × paths.AreDistinct (start ∷ result)
     }
 {
     let mut places = Vec::new();

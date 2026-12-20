@@ -15,10 +15,10 @@ A graph has a list of edges for each place, and places are numbers from 0.
 
 | Function | Promises |
 |---|---|
-| `route(graph, start, goal)` | Gives places after the start with an edge from each to the next, and their cost. No route to the goal is cheaper. It gives `None` only if there is no route |
+| `route(graph, start, goal)` | Gives places after the start with an edge from each to the next, and their cost. No route to the goal is cheaper, and no place is on it twice. It gives `None` only if there is no route |
 | `costs(graph, start)` | Gives what a cheapest route to each place costs, and `None` exactly where there is no route |
 
-[`Paths.antt`](coilroute/specs/Paths.antt) says this exactly, in fewer than 60 lines. It doesn't mention how the search works.
+[`Paths.antt`](coilroute/specs/Paths.antt) says this exactly, in about 60 lines. It doesn't mention how the search works.
 
 Neither function panics, and both end, for every graph. An edge may lead to a place that the graph doesn't have, and then it leads nowhere. Edges may be free, double, or go back to their own place. Costs are `u64` and their sums `u128`, so no sum is too large.
 

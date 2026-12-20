@@ -26,7 +26,9 @@ def wanted_costs(graph, start):
 
 
 def is_route(graph, start, places, goal, cost):
-    """Whether there are edges from place to place with this cost, if each is the cheapest."""
+    """Whether no place comes twice, and edges lead from place to place with this cost, if each is the cheapest."""
+    if len({start, *places}) != len(places) + 1:
+        return False
     at = start
     for place in places:
         steps = [step for to, step in graph[at] if to == place]

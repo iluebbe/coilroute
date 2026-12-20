@@ -29,7 +29,7 @@ from Rattle.coilroute.crate.proofs.SearchLaws use
     pick, skip
 from Rattle.coilroute.crate.proofs.TableLaws use
     blank-more, count-few, edges-fewer, edges-same, inside, length-more, look-at
-from Rattle.coilroute.specs.Paths use Graph, HasEdgeAt, IsRoute
+from Rattle.coilroute.specs.Paths use AreDistinct, Graph, HasEdgeAt, IsRoute
 from Rattle.coilroute.specs.Search use
     IsBlank, IsFound, IsLast, IsLinked, IsRight, IsTail, Knows, Place, better, cost_of, look,
     missing, open_edges
@@ -167,7 +167,10 @@ search-places_to-returns known graph start linked =
     let reversed : known.borrow-deref_mut.new ≡ reverse known.loop-table.places =
       grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after,
         known.reverse.ensures.value) in
-    subst (λ it. IsRoute graph start it known.args.goal (look table known.args.goal).cost)
+    subst
+      (λ it.
+        IsRoute graph start it known.args.goal (look table known.args.goal).cost
+        × AreDistinct (start ∷ it))
       (sym reversed)
       (tail-ends table known.args.goal at known.loop-table.places known.loop-table.invariant
         no-steps graph start linked)
@@ -213,11 +216,14 @@ search-route-returns known =
     let cost-is : (look table goal).cost ≡ known.element-value-2.value.cost =
       ap (λ p. p.cost) here in
     let its : known.deref-2.result.now ≡ table = grind only known.deref-2.ensures.value in
+    let (its-route, distinct) =
+      known.places_to-places.ensures.value graph start
+        (subst (λ t. IsLinked graph start t) (sym its) right.0) in
     (subst (λ c. IsRoute graph start known.places_to-places.result goal c) cost-is
         (subst (λ t. IsRoute graph start known.places_to-places.result goal (look t goal).cost) its
-          (known.places_to-places.ensures.value graph start
-            (subst (λ t. IsLinked graph start t) (sym its) right.0))),
-      λ places other route. omega only (cost-is, (right.1 goal places other (inl refl) route).1))
+          its-route),
+      λ places other route. omega only (cost-is, (right.1 goal places other (inl refl) route).1),
+      distinct)
 
 -- ---- All costs
 

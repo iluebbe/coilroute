@@ -14,5 +14,12 @@ BUGS = [
     ("search.rt", "let cost = last.cost + edge.cost as u128;", "let cost = edge.cost as u128;"),
     ("search.rt", "steps: last.steps + 1 }", "steps: last.steps }"),
     ("search.rt", "    places.reverse();\n", ""),
+    (
+        "search.rt",
+        "    let places = places_to(&table, goal);\n",
+        "    let mut places = places_to(&table, goal);\n"
+        "    if graph[goal].len() > 0 && graph[goal][0].to == goal && graph[goal][0].cost == 0 {\n"
+        "        places.push(goal);\n    }\n",
+    ),
     ("search.rt", "at = table[at].from;", "at = table[table[at].from].from;"),
 ]
